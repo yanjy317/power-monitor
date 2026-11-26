@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:" />
+<title data-i18n="app.title">功耗监视器</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="titlebar">
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="26" height="26">
+          <circle cx="32" cy="32" r="29" fill="#16a34a" />
+          <path d="M36 7 L19 37 H30 L26 57 L47 26 H34 Z" fill="#f4ffe9" />
+        </svg>
+      </span>
+      <div class="brand-text">
+        <h1 data-i18n="app.title">功耗监视器</h1>
+        <p id="statusText" data-i18n="app.connecting">正在连接采集器…</p>
+      </div>
+    </div>
+    <nav class="view-tabs" role="tablist">
+      <button class="view-tab active" data-view="dashboard" role="tab" data-i18n="nav.dashboard">仪表盘</button>
+      <button class="view-tab" data-view="info" role="tab" data-i18n="nav.info">信息</button>
+    </nav>
+    <div class="head-right">
+      <span id="sourceBadge" class="badge" data-source="idle"><i></i><span id="sourceText" data-i18n="source.idle">待机</span></span>
+      <button id="btnSettings" class="ghost gear" data-i18n-title="app.settings" data-i18n-aria="app.settings" title="设置" aria-label="设置">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3.2" />
+          <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.64 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.64h.09A1.7 1.7 0 0 0 10.12 3.08V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.64a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.36 9v.09A1.7 1.7 0 0 0 20.92 10.12H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15Z" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="layout" id="dashView">
+    <section class="top">
+      <div class="top-main">
+        <section class="card gauge-card">
+          <div class="card-head">
+            <h2 data-i18n="gauge.title">实时功耗</h2>
+            <span class="hint" id="gaugeHint" data-i18n="gauge.waiting">等待采样</span>
+          </div>
+          <div class="gauge-wrap">
+            <canvas id="gaugeCanvas"></canvas>
+            <div class="gauge-center">
+              <div class="gauge-value"><span id="wattsValue">--</span><small>W</small></div>
+              <div class="gauge-sub" id="wattsSub" data-i18n="gauge.reading">正在读取电源数据…</div>
+            </div>
+          </div>
+          <div class="parts" id="parts">
+            <div><span data-i18n="parts.cpu">CPU</span><b id="partCpu">--</b></div>
+            <div><span data-i18n="parts.gpu">GPU</span><b id="partGpu">--</b></div>
+            <div><span data-i18n="parts.disk">磁盘</span><b id="partDisk">--</b></div>
+            <div><span data-i18n="parts.net">网络</span><b id="partNet">--</b></div>
+            <div><span data-i18n="parts.screen">屏幕</span><b id="partScreen">--</b></div>
+            <div><span data-i18n="parts.other">其他</span><b id="partOther">--</b></div>
+          </div>
+        </section>
+
+        <div class="top-pair">
+          <article class="card stat stat-wide">
+            <p class="stat-label" data-i18n="stats.today">今日用电</p>
+            <p class="stat-value"><b id="todayKwh">0.0</b><span class="unit" id="todayUnit">Wh</span></p>
+            <p class="stat-foot"><span id="todayWh">0.00 度</span><span class="dot"></span><span id="todayCost">¥0.00</span></p>
+          </article>
+
+          <article class="card stat stat-wide">
+            <p class="stat-label" data-i18n="stats.peak">今日峰值</p>
+            <p class="stat-value"><b id="todayPeak">0.0</b><span class="unit">W</span></p>
+            <p class="stat-foot"><span id="todayAvg">平均 0.0 W</span><span class="dot"></span><span id="todaySamples">0 次采样</span></p>
+          </article>
+        </div>
+      </div>
+
+      <aside class="top-side">
+        <article class="card stat stat-panel">
+          <p class="stat-label" data-i18n="stats.cpuUsage">CPU 占用</p>
+          <p class="stat-value"><b id="cpuNow">--</b><span class="unit">%</span></p>
+          <div class="meter" aria-hidden="true"><i id="cpuMeter"></i></div>
+          <p class="stat-foot"><span id="cpuNote" data-i18n="stats.modelInput">估算模型输入</span></p>
+        </article>
+
+        <article class="card stat stat-panel">
+          <p class="stat-label" data-i18n="stats.session">本次会话</p>
+          <p class="stat-value"><b id="sessionWh">0.0</b><span class="unit">Wh</span></p>
+          <div class="session-spark" aria-hidden="true"><canvas id="sessionSpark"></canvas></div>
+          <p class="stat-foot"><span id="sessionNote">持续采集中…</span></p>
+        </article>
+      </aside>
+    </section>
+
+    <section class="card io-card">
+      <div class="card-head">
+        <h2 data-i18n="io.title">磁盘与网络</h2>
+        <span class="hint" data-i18n="io.hint">吞吐量实测 · 功耗为估算</span>
+      </div>
+      <div class="io-grid">
+        <div class="io-item">
+          <span class="io-label" data-i18n="io.read">磁盘读取</span>
+          <p class="io-value"><b id="ioDiskRead">--</b><span class="io-unit" id="ioDiskReadUnit">MB/s</span></p>
+        </div>
+        <div class="io-item">
+          <span class="io-label" data-i18n="io.write">磁盘写入</span>
+          <p class="io-value"><b id="ioDiskWrite">--</b><span class="io-unit" id="ioDiskWriteUnit">MB/s</span></p>
+        </div>
+        <div class="io-item">
+          <span class="io-label" data-i18n="io.down">网络下载</span>
+          <p class="io-value"><b id="ioDown">--</b><span class="io-unit" id="ioDownUnit">MB/s</span></p>
+        </div>
+        <div class="io-item">
+          <span class="io-label" data-i18n="io.up">网络上传</span>
+          <p class="io-value"><b id="ioUp">--</b><span class="io-unit" id="ioUpUnit">MB/s</span></p>
+        </div>
+      </div>
+      <p class="io-foot">
+        <span id="ioDiskW">磁盘 --</span>
+        <span class="dot"></span>
+        <span id="ioNetW">网络 --</span>
+        <span class="sep">·</span>
+        <span class="hint" data-i18n="io.note">功耗按吞吐量估算，不是硬件实测值。</span>
+      </p>
+    </section>
+
+    <section class="card chart-card">
+      <div class="card-head">
+        <h2 data-i18n="chart.title">功率曲线</h2>
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-range="live" role="tab" data-i18n="chart.live">实时</button>
+          <button class="tab" data-range="24h" role="tab" data-i18n="chart.24h">近 24 小时</button>
+          <button class="tab" data-range="30d" role="tab" data-i18n="chart.30d">近 30 天</button>
+        </div>
+      </div>
+      <div class="chart-box">
+        <canvas id="chartCanvas"></canvas>
+        <div class="chart-empty" id="chartEmpty">还没有足够的数据</div>
+      </div>
+      <div class="card-foot" id="chartFoot">最近 5 分钟 · 每 2 秒一个采样点</div>
+    </section>
+
+    <section class="card battery-card">
+      <div class="card-head">
+        <h2 data-i18n="battery.title">电池</h2>
+        <span class="hint" id="battStatus">—</span>
+      </div>
+      <div class="battery-body">
+        <div class="battery-percent"><b id="battPercent">--</b><small>%</small></div>
+        <div class="battery-bar"><i id="battFill"></i></div>
+        <dl class="battery-meta">
+          <div><dt data-i18n="battery.timeLeft">预计可用</dt><dd id="battRemain">—</dd></div>
+          <div><dt data-i18n="battery.chargeLeft">剩余电量</dt><dd id="battWh">—</dd></div>
+          <div><dt data-i18n="battery.portPower">接口功率</dt><dd id="battRate">—</dd></div>
+        </dl>
+        <p class="battery-note" id="battNote">电池放电时显示整机实测功耗。</p>
+      </div>
+    </section>
+
+    <section class="card apps-card">
+      <div class="card-head">
+        <h2 data-i18n="apps.title">应用功耗</h2>
+        <div class="apps-head-right">
+          <span class="legend"><i class="cpu"></i><span data-i18n="apps.cpu">CPU</span></span>
+          <span class="legend"><i class="gpu"></i><span data-i18n="apps.gpu">GPU</span></span>
+          <span class="hint" data-i18n="apps.hint">按 CPU / GPU 占用比例分摊</span>
+        </div>
+      </div>
+      <div class="apps-list" id="appsList"></div>
+      <div class="apps-empty" id="appsEmpty" data-i18n="apps.collecting">正在采集进程数据…</div>
+      <p class="apps-note" id="appsNote" data-i18n="apps.note">进程功耗是按 CPU / GPU 占用比例分摊的估算值，不是逐进程实测。</p>
+    </section>
+  </main>
+
+  <main class="layout info-layout" id="infoView" hidden>
+    <div class="info-bar">
+      <div class="info-bar-text">
+        <h2 data-i18n="info.title">电脑信息</h2>
+        <p class="hint" data-i18n="info.hint">硬件与系统配置 · 只读</p>
+      </div>
+      <div class="info-bar-actions">
+        <span class="hint" id="infoUpdated"></span>
+        <button class="ghost" id="btnRefreshInfo" data-i18n="info.refresh">刷新</button>
+      </div>
+    </div>
+    <div class="info-grid" id="infoGrid"></div>
+  </main>
+
+  <footer class="app-foot">
+    <span id="footSource">数据源：等待采集</span>
+    <span class="sep">·</span>
+    <span id="footIntervalText">采样间隔 2 秒</span>
+    <span class="sep">·</span>
+    <span id="footVersion">v0.1.0</span>
+  </footer>
+
+  <div class="drawer-mask" id="drawerMask"></div>
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <div class="drawer-head">
+      <h2 data-i18n="settings.title">设置</h2>
+      <button class="ghost close" id="btnCloseDrawer" data-i18n-aria="settings.close" aria-label="关闭">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="field-row">
+        <label for="setLocale" data-i18n="settings.language">语言</label>
+        <select id="setLocale" data-setting="locale">
+          <option value="zh-CN">简体中文</option>
+          <option value="en-US">English</option>
+        </select>
+      </div>
+
+      <div class="field-row">
+        <label for="setPricePreset" data-i18n="settings.price">电价</label>
+        <select id="setPricePreset"></select>
+      </div>
+      <div class="field-row" id="priceCustomRow" hidden>
+        <label data-i18n="settings.priceCustom">自定义电价</label>
+        <div class="input-unit">
+          <input id="setCurrency" class="currency" type="text" maxlength="3" data-setting="currency" data-i18n-aria="settings.currency" aria-label="货币符号" />
+          <input id="setPrice" type="number" min="0" max="9999" step="0.01" data-setting="pricePerKwh" data-i18n-aria="settings.priceCustom" aria-label="自定义电价" />
+          <span>/<span data-i18n="price.perUnit">度</span></span>
+        </div>
+      </div>
+      <p class="field-help" data-i18n="price.presetNote">以上为各地常见居民电价（参考值），实际以电费账单为准；选「自定义」可填写自己的电价。</p>
+
+      <div class="field-row">
+        <label for="setInterval" data-i18n="settings.interval">采样间隔</label>
+        <select id="setInterval" data-setting="intervalMs">
+          <option value="1000" data-i18n="interval.1">1 秒</option>
+          <option value="2000" data-i18n="interval.2">2 秒</option>
+          <option value="5000" data-i18n="interval.5">5 秒</option>
+          <option value="10000" data-i18n="interval.10">10 秒</option>
+        </select>
+      </div>
+
+      <details class="advanced">
+        <summary data-i18n="settings.advanced">高级设置（估算参数）</summary>
+        <p class="field-help" data-i18n="settings.advancedHelp">以下参数只影响插电时的估算结果，一般无需修改；换机型或觉得数值偏差较大时再调整。</p>
+        <div class="field-row">
+          <label for="setCpuMax" data-i18n="settings.cpuMax">CPU 满载功耗</label>
+          <div class="input-unit"><input id="setCpuMax" type="number" min="5" max="300" step="1" data-setting="cpuMaxW" /><span>W</span></div>
+        </div>
+        <div class="field-row">
+          <label for="setGpuMax" data-i18n="settings.gpuMax">核显满载功耗</label>
+          <div class="input-unit"><input id="setGpuMax" type="number" min="0" max="150" step="1" data-setting="gpuMaxW" /><span>W</span></div>
+        </div>
+        <div class="field-row">
+          <label for="setScreenMax" data-i18n="settings.screenMax">屏幕满亮度</label>
+          <div class="input-unit"><input id="setScreenMax" type="number" min="0" max="40" step="0.5" data-setting="screenMaxW" /><span>W</span></div>
+        </div>
+        <div class="field-row">
+          <label for="setBase" data-i18n="settings.platformBase">平台基础功耗</label>
+          <div class="input-unit"><input id="setBase" type="number" min="0" max="40" step="0.5" data-setting="baseW" /><span>W</span></div>
+        </div>
+      </details>
+
+      <h3 data-i18n="settings.behavior">应用行为</h3>
+      <label class="toggle"><input type="checkbox" data-setting="minimizeToTray" /><span data-i18n="settings.minimize">关闭窗口时最小化到托盘</span></label>
+      <label class="toggle"><input type="checkbox" data-setting="alwaysOnTop" /><span data-i18n="settings.alwaysTop">窗口保持置顶</span></label>
+      <label class="toggle" id="autostartRow"><input type="checkbox" data-setting="autostart" /><span data-i18n="settings.autostart">开机自动启动</span></label>
+      <p class="field-help" id="autostartHelp"></p>
+
+      <h3 data-i18n="settings.measure">实测与归因</h3>
+      <p class="field-help" id="raplStatus"></p>
+      <label class="toggle"><input type="checkbox" data-setting="perApp" /><span data-i18n="settings.perApp">按进程归因</span></label>
+      <p class="field-help" data-i18n="settings.perAppHelp">按各进程的 CPU / GPU 占用比例分摊功耗。</p>
+
+      <h3 data-i18n="data.title">数据与存储</h3>
+      <div class="field-row">
+        <label for="setKeepDays" data-i18n="data.keep">保留历史</label>
+        <select id="setKeepDays" data-setting="keepDays"></select>
+      </div>
+      <p class="field-help" data-i18n="data.keepHelp">采样会按分钟汇总压缩，一天通常只有十几 KB；超过保留期的记录自动删除。</p>
+      <p class="field-help data-usage" id="dataUsage"></p>
+      <div class="drawer-actions">
+        <button class="danger" id="btnClearHistory" data-i18n="data.clear">清理历史数据</button>
+      </div>
+      <p class="field-help" data-i18n="data.clearHelp">删除全部历史记录（不影响设置），今日用电会从零重新累计。</p>
+
+      <h3 data-i18n="settings.about">关于数据</h3>
+      <p class="field-help" data-i18n="settings.aboutText">电池供电时读取系统实际放电功率，属于整机实测；插电时 CPU 功耗来自硬件读数，屏幕与整机其他部分由估算得出。所有数据只保存在本机。</p>
+      <div class="drawer-actions">
+        <button class="ghost" id="btnOpenData2" data-i18n="settings.openData">打开数据目录</button>
+        <button class="danger" id="btnQuit" data-i18n="settings.quit">退出应用</button>
+      </div>
+    </div>
+  </aside>
+
+  <script src="../src/i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

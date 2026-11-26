@@ -1,0 +1,16 @@
+{
+  "name": "power-monitor",
+  "productName": "功耗监视器",
+  "version": "0.3.4",
+  "description": "Windows 电脑功耗与用电量监控桌面应用",
+  "main": "main.js",
+  "author": "personal",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "probe": "node scripts/probe.js"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0"
+  }
+}

@@ -1,0 +1,19 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('powerAPI', {
+  bootstrap: () => ipcRenderer.invoke('app:bootstrap'),
+  history: (opts) => ipcRenderer.invoke('app:history', opts),
+  saveSettings: (patch) => ipcRenderer.invoke('app:save-settings', patch),
+  openData: () => ipcRenderer.invoke('app:open-data'),
+  storage: () => ipcRenderer.invoke('app:storage'),
+  sysinfo: (force) => ipcRenderer.invoke('app:sysinfo', !!force),
+  clearHistory: () => ipcRenderer.invoke('app:clear-history'),
+  openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
+  quit: () => ipcRenderer.invoke('app:quit'),
+  onSample: (cb) => {
+    const handler = (_event, sample) => cb(sample);
+    ipcRenderer.on('power:sample', handler);
+    return () => ipcRenderer.removeListener('power:sample', handler);
+  },
+});
