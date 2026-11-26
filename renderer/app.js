@@ -223,6 +223,22 @@ function niceMax(v) {
   return Math.ceil(v / step) * step;
 }
 
+/**
+ * 环形仪表的满量程：取设置里的硬件功耗上限之和（CPU + GPU + 屏幕 + 平台），
+ * 启动和改设置时各算一次，之后固定不动。
+ * 之前按最近 6 分钟窗口内的峰值动态缩放，同一个瓦数会随峰值滑出窗口而对应不同刻度
+ * （30 W 一会儿半圈、一会儿四分之三），环形读数就没有可信的基准了。
+ */
+function gaugeFullScale(settings) {
+  const pick = (key, fallback) => {
+    const v = Number(settings && settings[key]);
+    return Number.isFinite(v) ? Math.max(0, v) : fallback;
+  };
+  const envelope =
+    pick('cpuMaxW', 28) + pick('gpuMaxW', 12) + pick('screenMaxW', 7) + pick('baseW', 4.5);
+  return Math.max(15, niceMax(envelope));
+}
+
 function drawAreaChart(canvas, points, opts = {}) {
   const { ctx, w, h } = fitCanvas(canvas);
   ctx.clearRect(0, 0, w, h);
@@ -773,7 +789,8 @@ function renderSample(s) {
   else if (b && b.online) status = t('status.plugged');
   else status = t('status.monitoring');
   $('statusText').textContent = status;
-  $('gaugeHint').textContent = t('gauge.updated', { time: fmtClock(s.t, true) });
+  $('gaugeHint').textContent =
+    t('gauge.updated', { time: fmtClock(s.t, true) }) + ' · ' + t('gauge.range', { max: Math.round(state.gaugeMax) });
 
   const badge = $('sourceBadge');
   badge.dataset.source = s.source;
@@ -821,9 +838,6 @@ function renderSample(s) {
   updateBattery(s.battery, s);
 
   updateFooter();
-
-  const peak = state.live.length ? Math.max(...state.live.map((p) => p.w)) : s.watts;
-  state.gaugeMax = Math.max(15, niceMax(peak * 1.15));
 
   renderApps(s);
 }
@@ -1096,6 +1110,7 @@ async function refreshStorage() {
 async function saveSettings(patch) {
   const before = state.settings ? state.settings.locale : '';
   state.settings = await api.saveSettings(patch);
+  state.gaugeMax = gaugeFullScale(state.settings);
   if (state.settings.locale !== before) {
     applyLocale(state.settings.locale);
   }
@@ -1106,6 +1121,7 @@ async function saveSettings(patch) {
   state.history30d = null;
   if (state.range !== 'live') renderChart(true);
   if (state.last) renderSample(state.last);
+  drawGauge();
   refreshStorage();
 }
 
@@ -1336,6 +1352,7 @@ function setView(view) {
 async function bootstrap() {
   const info = await api.bootstrap();
   state.settings = info.settings;
+  state.gaugeMax = gaugeFullScale(state.settings);
   state.dataDir = info.dataDir;
   state.isPackaged = info.isPackaged;
   state.raplAvailable = !!info.raplAvailable;

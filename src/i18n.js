@@ -31,6 +31,7 @@
       'gauge.waiting': '等待采样',
       'gauge.reading': '正在读取电源数据…',
       'gauge.updated': '更新于 {time}',
+      'gauge.range': '0–{max} W',
 
       'parts.cpu': 'CPU',
       'parts.gpu': 'GPU',
@@ -261,6 +262,7 @@
       'gauge.waiting': 'Waiting for samples',
       'gauge.reading': 'Reading power data…',
       'gauge.updated': 'Updated {time}',
+      'gauge.range': '0–{max} W',
 
       'parts.cpu': 'CPU',
       'parts.gpu': 'GPU',
