@@ -8,6 +8,7 @@ const { Collector } = require('./src/collector');
 const i18n = require('./src/i18n');
 const icon = require('./src/icon');
 const sysinfo = require('./src/sysinfo');
+const logger = require('./src/logger');
 
 const APP_ID = 'com.local.powermonitor';
 let mainWindow = null;
@@ -18,6 +19,11 @@ let collector = null;
 let lastSample = null;
 let isQuitting = false;
 let trayTooltipAt = 0;
+let trayMenuAt = 0;
+let boundsSaveTimer = null;
+// 开机自启时带 --hidden：只创建窗口，不主动弹出。
+const startHidden = process.argv.includes('--hidden');
+let showOnReady = !startHidden;
 
 const t = (key, vars) => i18n.t(key, vars);
 
@@ -29,6 +35,13 @@ app.commandLine.appendSwitch('disable-http-cache');
 app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
 app.commandLine.appendSwitch('disable-gpu-program-cache');
 
+// 界面只有一块自绘图表，用不上独立的 GPU 进程与硬件合成：
+// 关掉硬件加速 + GPU 进程内联，直接省掉一个 150~250 MB 的进程。
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('in-process-gpu');
+// 界面数据量很小，收紧 V8 新生代空间，避免每个进程预留十几 MB 的半空间。
+app.commandLine.appendSwitch('js-flags', '--max-semi-space-size=4');
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
@@ -39,6 +52,8 @@ if (!gotLock) {
     const userData = app.getPath('userData');
     try { session.defaultSession.setSpellCheckerEnabled(false); } catch { /* 老版本忽略 */ }
     cleanCaches(userData);
+    logger.init(path.join(userData, 'logs'));
+    logger.capture(app);
     settings = new Settings(path.join(userData, 'settings.json'));
     const savedLocale = settings.get().locale;
     i18n.setLocale(savedLocale || app.getLocale());
@@ -48,10 +63,18 @@ if (!gotLock) {
     await history.init();
     collector = new Collector({ settings, history });
     collector.on('sample', onSample);
-    collector.on('error', (err) => console.error('[collector]', err.message));
+    collector.on('error', (err) => {
+      logger.error('collector', err && err.message ? err.message : err);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('power:error', {
+          message: err && err.message ? err.message : String(err),
+        });
+      }
+    });
 
-    createWindow();
     createTray();
+    // 开机自启（--hidden）时先不建窗口，托盘点击时再建，省下整个 renderer。
+    if (showOnReady) createWindow();
     collector.start();
     applyAlwaysOnTop(settings.get().alwaysOnTop);
     applyAutostart(settings.get().autostart);
@@ -64,12 +87,14 @@ if (!gotLock) {
     });
   });
 
+  // 最小化到托盘会把窗口整个销毁，此时绝不能退出；只有 app:quit / 托盘退出才放行。
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
+    if (isQuitting) app.quit();
   });
 
   app.on('before-quit', () => {
     isQuitting = true;
+    saveWindowState();
     if (collector) collector.stop();
     if (history) history.flush();
   });
@@ -87,10 +112,48 @@ function cleanCaches(userData) {
   }
 }
 
+/** 恢复上次的窗口位置；若已不在任何显示器范围内（拔掉外接屏），退回默认尺寸。 */
+function restoreBounds() {
+  const saved = settings.get().windowBounds;
+  const fallback = { width: 1120, height: 800 };
+  if (!saved) return fallback;
+  try {
+    const visible = screen.getAllDisplays().some((d) => {
+      const wa = d.workArea;
+      return saved.x < wa.x + wa.width && saved.x + saved.width > wa.x
+        && saved.y < wa.y + wa.height && saved.y + saved.height > wa.y;
+    });
+    return visible ? saved : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** 防抖保存窗口位置/尺寸；最大化时记录还原后的 bounds。 */
+function scheduleSaveBounds() {
+  if (boundsSaveTimer) clearTimeout(boundsSaveTimer);
+  boundsSaveTimer = setTimeout(saveWindowState, 500);
+}
+
+function saveWindowState() {
+  if (boundsSaveTimer) { clearTimeout(boundsSaveTimer); boundsSaveTimer = null; }
+  if (!settings || !mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    const maximized = mainWindow.isMaximized();
+    const bounds = maximized ? mainWindow.getNormalBounds() : mainWindow.getBounds();
+    settings.update({ windowBounds: bounds, windowMaximized: maximized });
+  } catch (err) {
+    logger.error('window-state', err);
+  }
+}
+
 function createWindow() {
+  const bounds = restoreBounds();
   mainWindow = new BrowserWindow({
-    width: 1120,
-    height: 800,
+    width: bounds.width,
+    height: bounds.height,
+    x: bounds.x,
+    y: bounds.y,
     minWidth: 940,
     minHeight: 680,
     show: false,
@@ -108,12 +171,25 @@ function createWindow() {
     },
   });
 
+  mainWindow.setAlwaysOnTop(!!settings.get().alwaysOnTop);
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.once('ready-to-show', () => {
+    if (!showOnReady) return;
+    if (settings.get().windowMaximized) mainWindow.maximize();
+    mainWindow.show();
+  });
+  for (const event of ['resize', 'move', 'maximize', 'unmaximize']) {
+    mainWindow.on(event, scheduleSaveBounds);
+  }
   mainWindow.on('close', (event) => {
+    saveWindowState();
     if (!isQuitting && settings.get().minimizeToTray) {
       event.preventDefault();
-      mainWindow.hide();
+      // 只 hide 的话 renderer 依旧占着 100 MB 以上；直接销毁，托盘点击时重建。
+      const win = mainWindow;
+      mainWindow = null;
+      try { win.destroy(); } catch { /* 忽略 */ }
+      refreshTrayMenu();
     }
   });
   mainWindow.on('closed', () => { mainWindow = null; });
@@ -162,12 +238,13 @@ function refreshTrayMenu() {
 }
 
 function toggleWindow() {
-  if (!mainWindow) return createWindow();
+  if (!mainWindow) { showOnReady = true; return createWindow(); }
   if (mainWindow.isVisible()) mainWindow.hide();
   else { mainWindow.show(); mainWindow.focus(); }
 }
 
 function showWindow() {
+  showOnReady = true;
   if (!mainWindow) createWindow();
   else { mainWindow.show(); mainWindow.focus(); }
 }
@@ -184,6 +261,11 @@ function onSample(sample) {
       ? t('tray.battery', { p: Math.round(sample.battery.percent) })
       : '';
     tray.setToolTip(t('app.title') + ' · ' + t('tray.current', { v: sample.watts.toFixed(1) }) + percent);
+  }
+  // 重建托盘菜单比更新 tooltip 贵得多（每项都要走 i18n + 操作系统菜单对象），
+  // 而菜单内容变化很慢：30 秒刷新一次足够。
+  if (now - trayMenuAt > 30000 && tray) {
+    trayMenuAt = now;
     refreshTrayMenu();
   }
 }
@@ -208,6 +290,7 @@ ipcMain.handle('app:bootstrap', () => ({
   platform: process.platform,
   locale: i18n.getLocale(),
   raplAvailable: collector ? collector.raplAvailable : false,
+  health: collector ? collector.getHealth() : null,
   settings: settings.get(),
   lastSample,
   today: history.snapshotToday(),
@@ -300,6 +383,18 @@ ipcMain.handle('app:save-settings', (_event, patch) => {
 });
 
 ipcMain.handle('app:open-data', () => shell.openPath(app.getPath('userData')));
+
+ipcMain.handle('app:open-logs', () => {
+  const dir = logger.getDir();
+  if (!dir) return null;
+  try { fs.mkdirSync(dir, { recursive: true }); } catch { /* ignore */ }
+  return shell.openPath(dir);
+});
+
+ipcMain.handle('app:restart-collector', () => {
+  if (collector) collector.restart();
+  return collector ? collector.getHealth() : null;
+});
 
 ipcMain.handle('app:open-external', (_event, url) => {
   if (typeof url === 'string' && /^https?:/.test(url)) return shell.openExternal(url);

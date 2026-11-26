@@ -357,6 +357,45 @@ select {
   font-size: 11.5px; color: var(--faint);
 }
 .io-foot .dot { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.7; }
+
+/* ---------- 数据健康状态 ---------- */
+.foot-health { display: inline-flex; align-items: center; gap: 6px; }
+.foot-health i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); transition: background 0.2s, box-shadow 0.2s; }
+.foot-health[data-state="ok"] i { background: var(--green); box-shadow: 0 0 7px rgba(74, 222, 128, 0.65); }
+.foot-health[data-state="ok"] span { color: #9fb8cf; }
+.foot-health[data-state="stale"] i { background: var(--amber); box-shadow: 0 0 7px rgba(251, 191, 36, 0.55); }
+.foot-health[data-state="stale"] span { color: var(--amber); }
+.foot-health[data-state="error"] i { background: var(--red); box-shadow: 0 0 7px rgba(251, 113, 133, 0.6); }
+.foot-health[data-state="error"] span { color: var(--red); }
+
+body.has-alert .layout { padding-top: 48px; }
+
+.alert-bar {
+  position: fixed; top: 46px; left: 0; right: 0; z-index: 20;
+  display: flex; align-items: center; gap: 10px;
+  height: 34px; padding: 0 20px;
+  background: rgba(92, 61, 12, 0.94);
+  border-bottom: 1px solid rgba(251, 191, 36, 0.35);
+  color: #fde68a; font-size: 12px;
+  backdrop-filter: blur(10px);
+}
+.alert-bar[hidden] { display: none; }
+.alert-bar[data-kind="error"] {
+  background: rgba(88, 18, 32, 0.95);
+  border-bottom-color: rgba(251, 113, 133, 0.4);
+  color: #ffd3da;
+}
+.alert-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 7px rgba(251, 191, 36, 0.6); }
+.alert-bar[data-kind="error"] .alert-dot { background: var(--red); box-shadow: 0 0 7px rgba(251, 113, 133, 0.65); }
+.alert-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alert-actions { flex: 0 0 auto; display: flex; gap: 8px; }
+.alert-actions .ghost {
+  height: 24px; padding: 0 10px; border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: rgba(255, 255, 255, 0.85); font-size: 11.5px;
+}
+.alert-actions .ghost:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+
 .io-foot .sep { opacity: 0.55; }
 
 /* ---------- per-app power ---------- */

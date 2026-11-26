@@ -1,7 +1,8 @@
 'use strict';
 /**
- * 采样聚合器：把电池流、RAPL 能量计数器、进程 CPU 时间、GPU 利用率、
- * 屏幕亮度和（可选的）LHM 传感器合成每秒一条的功耗采样，并写入历史记录。
+ * 采样聚合器：接收单进程采集引擎（engine-stream）推送的电池、RAPL 能量
+ * 计数器、进程 CPU 时间、GPU 利用率、磁盘网络吞吐，叠加屏幕亮度与
+ * （可选的）LHM 传感器，合成每秒一条的功耗采样，并写入历史记录。
  *
  * 功耗来源优先级：
  *   1. 电池放电 —— DischargeRate 是整机实测值（最准）。
@@ -11,11 +12,7 @@
  */
 const os = require('os');
 const { EventEmitter } = require('events');
-const { BatteryStream } = require('./battery-stream');
-const { RaplStream } = require('./rapl-stream');
-const { ProcStream } = require('./proc-stream');
-const { GpuStream } = require('./gpu-stream');
-const { IoStream } = require('./io-stream');
+const { EngineStream } = require('./engine-stream');
 const { Attribution } = require('./attribution');
 const { estimate, estimateIo } = require('./estimator');
 const sensors = require('./sensors');
@@ -44,15 +41,14 @@ class Collector extends EventEmitter {
     super();
     this.settings = settings;
     this.history = history;
-    this.stream = null;
-    this.raplStream = null;
-    this.procStream = null;
-    this.gpuStream = null;
-    this.ioStream = null;
+    this.engine = null;
     this.timer = null;
     this.lhm = null;
     this.lhmCheckedAt = 0;
     this.sessionWh = 0;
+    this.sessionMs = 0;          // 会话内实际采样覆盖的时长（休眠不计）
+    this.sessionStartedAt = null;
+    this.lastError = null;
     this.lastBattery = null;
     this.lastWatts = null;
     this.lastUsed = 0;
@@ -72,6 +68,8 @@ class Collector extends EventEmitter {
     this.io = null;
     this.ioAt = 0;
     this.attribution = new Attribution();
+    this.attrT = 0;           // 上一次喂给归因的进程样本时间
+    this.attrRes = null;
   }
 
   get raplAvailable() {
@@ -84,55 +82,59 @@ class Collector extends EventEmitter {
     const cfg = this.settings.get();
     const interval = cfg.intervalMs;
 
-    this.stream = new BatteryStream({ intervalMs: interval });
-    this.stream.on('sample', (s) => this.tick(s));
-    this.stream.on('error', (err) => this.emit('error', err));
-    this.stream.start();
+    // 五路采样共用一个 PowerShell 进程，避免 5 个常驻进程各占 60~90MB。
+    this.engine = new EngineStream({ intervalMs: Math.max(1000, interval), perApp: !!cfg.perApp });
+    this.engine.on('battery', (s) => this.tick(s));
+    this.engine.on('rapl', (s) => this.onRapl(s));
+    this.engine.on('io', (s) => { this.io = s; this.ioAt = s.t; });
+    this.engine.on('procs', (s) => { this.procs = s; });
+    this.engine.on('gpu', (s) => { this.gpu = s; });
+    this.engine.on('error', (err) => this.reportError(err));
+    this.engine.start();
 
-    this.raplStream = new RaplStream({ intervalMs: Math.max(1000, interval) });
-    this.raplStream.on('sample', (s) => this.onRapl(s));
-    this.raplStream.on('error', (err) => this.emit('error', err));
-    this.raplStream.start();
-
-    // 磁盘/网络吞吐总是采集（与按应用归因开关无关）。
-    this.ioStream = new IoStream({ intervalMs: Math.max(1000, interval) });
-    this.ioStream.on('sample', (s) => { this.io = s; this.ioAt = s.t; });
-    this.ioStream.on('error', (err) => this.emit('error', err));
-    this.ioStream.start();
-
-    if (cfg.perApp) this.startAttributionStreams(interval);
-
+    if (this.sessionStartedAt === null) this.sessionStartedAt = Date.now();
     this.startedAt = Date.now();
     this.timer = setInterval(() => this.watchdog(), Math.max(1000, interval));
     setTimeout(() => this.watchdog(), Math.max(1000, interval) + 500);
   }
 
-  startAttributionStreams(interval) {
-    this.procStream = new ProcStream({ intervalMs: Math.max(1000, interval) });
-    this.procStream.on('sample', (s) => { this.procs = s; });
-    this.procStream.on('error', (err) => this.emit('error', err));
-    this.procStream.start();
-
-    this.gpuStream = new GpuStream({ intervalMs: 25000 });
-    this.gpuStream.on('sample', (s) => { this.gpu = s; });
-    this.gpuStream.on('error', (err) => this.emit('error', err));
-    this.gpuStream.start();
-  }
-
   stop() {
     this.running = false;
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
-    if (this.stream) { this.stream.stop(); this.stream = null; }
-    if (this.raplStream) { this.raplStream.stop(); this.raplStream = null; }
-    if (this.procStream) { this.procStream.stop(); this.procStream = null; }
-    if (this.gpuStream) { this.gpuStream.stop(); this.gpuStream = null; }
-    if (this.ioStream) { this.ioStream.stop(); this.ioStream = null; }
+    if (this.engine) { this.engine.stop(); this.engine = null; }
     this.attribution.reset();
+    this.attrT = 0;
+    this.attrRes = null;
   }
 
+  /** 设置变更后的重启：只重置会话统计（Wh 与时长同步归零），保留 EMA 平滑避免曲线跳变。 */
   restart() {
     this.stop();
+    this.sessionWh = 0;
+    this.sessionMs = 0;
+    this.sessionStartedAt = null;
+    this.lastWatts = null;
+    this.lastError = null;
     this.start();
+  }
+
+  reportError(err) {
+    const message = err && err.message ? err.message : String(err);
+    this.lastError = { message, at: Date.now() };
+    this.emit('error', err);
+  }
+
+  getHealth() {
+    const now = Date.now();
+    return {
+      running: this.running,
+      source: this.powerSource,
+      rapl: this.raplSeen,
+      intervalMs: this.settings.get().intervalMs,
+      lastSampleAt: this.lastUsed || null,
+      lastSampleAgeMs: this.lastUsed ? now - this.lastUsed : null,
+      lastError: this.lastError,
+    };
   }
 
   onRapl(sample) {
@@ -309,15 +311,20 @@ class Collector extends EventEmitter {
         for (const u of gpu.util.values()) maxUtil = Math.max(maxUtil, u);
         attrGpuW = clamp((maxUtil / 100) * cfg.gpuMaxW, 0, cfg.gpuMaxW);
       }
-      const res = procs
-        ? this.attribution.update({
+      // 进程流 2 秒更新一次，而整机采样仍是 1 秒；用同一份进程数据重复喂给
+      // attribution 会让 EWMA 因 delta=0 逐轮衰减，所以只在样本更新时重算，
+      // 中间沿用上一次结果（share 仍按当前 watts 刷新）。
+      if (procs && procs.t !== this.attrT) {
+        this.attrT = procs.t;
+        this.attrRes = this.attribution.update({
           t,
           procs: procs.procs,
           gpuUtil: gpu ? gpu.util : null,
           cpuW: attrCpuW,
           gpuW: attrGpuW,
-        })
-        : null;
+        });
+      }
+      const res = procs ? this.attrRes : null;
       if (res) {
         apps = res.apps.map((a) => ({
           ...a,
@@ -336,6 +343,7 @@ class Collector extends EventEmitter {
       const dt = t - this.lastWatts.t;
       if (dt > 0 && dt <= 15000) {
         this.sessionWh += ((this.lastWatts.w + smooth) / 2) * dt / 3600000;
+        this.sessionMs += dt;
       }
     }
     this.lastWatts = { t, w: smooth };
@@ -380,6 +388,7 @@ class Collector extends EventEmitter {
         pp1W: rapl ? rapl.pp1W : null,
       },
       sessionWh: Math.round(this.sessionWh * 10) / 10,
+      sessionSeconds: Math.round(this.sessionMs / 1000),
       today,
       apps,
       appsW,

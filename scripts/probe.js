@@ -41,5 +41,5 @@ const history = new History(path.join(dataDir, 'history'), settings);
     collector.stop();
     console.log('SAMPLES=' + count);
     process.exit(count > 0 ? 0 : 2);
-  }, 12000);
+  }, Number(process.env.PROBE_MS || 12000));
 })();

@@ -35,6 +35,15 @@
     </div>
   </header>
 
+  <div class="alert-bar" id="alertBar" role="status" aria-live="polite" hidden>
+    <span class="alert-dot" aria-hidden="true"></span>
+    <span class="alert-text" id="alertText"></span>
+    <div class="alert-actions">
+      <button class="ghost" id="btnRetryCollector" data-i18n="alert.retry">重试</button>
+      <button class="ghost" id="btnOpenLogs" data-i18n="alert.logs">打开日志</button>
+    </div>
+  </div>
+
   <main class="layout" id="dashView">
     <section class="top">
       <div class="top-main">
@@ -187,6 +196,8 @@
   </main>
 
   <footer class="app-foot">
+    <span id="footHealth" class="foot-health" data-state="idle"><i aria-hidden="true"></i><span id="footHealthText" data-i18n="health.waiting">等待数据</span></span>
+    <span class="sep">·</span>
     <span id="footSource">数据源：等待采集</span>
     <span class="sep">·</span>
     <span id="footIntervalText">采样间隔 2 秒</span>
@@ -281,8 +292,10 @@
       <p class="field-help" data-i18n="settings.aboutText">电池供电时读取系统实际放电功率，属于整机实测；插电时 CPU 功耗来自硬件读数，屏幕与整机其他部分由估算得出。所有数据只保存在本机。</p>
       <div class="drawer-actions">
         <button class="ghost" id="btnOpenData2" data-i18n="settings.openData">打开数据目录</button>
+        <button class="ghost" id="btnOpenLogs2" data-i18n="settings.openLogs">打开日志目录</button>
         <button class="danger" id="btnQuit" data-i18n="settings.quit">退出应用</button>
       </div>
+      <p class="field-help" data-i18n="settings.logHelp">运行日志保存在数据目录的 logs 文件夹，自动保留 7 天。</p>
     </div>
   </aside>
 

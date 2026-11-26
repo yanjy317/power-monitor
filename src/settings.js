@@ -2,7 +2,10 @@
 const fs = require('fs');
 const path = require('path');
 
+const SCHEMA_VERSION = 2;
+
 const DEFAULTS = {
+  schemaVersion: SCHEMA_VERSION,
   intervalMs: 2000,      // 采样间隔
   pricePerKwh: 0.55,     // 电价（每度）
   currency: '¥',         // 货币符号
@@ -18,7 +21,48 @@ const DEFAULTS = {
   minimizeToTray: true,  // 关闭窗口时最小化到托盘
   alwaysOnTop: false,
   autostart: false,
+  windowBounds: null,    // 上次退出时的窗口位置与尺寸
+  windowMaximized: false,
 };
+
+/** 数值设置的合法区间：配置被改坏或 IPC 被直接调用时兜底，避免 0 秒采样、负电价等情况。 */
+const RANGES = {
+  intervalMs: [1000, 60000],
+  pricePerKwh: [0, 50],
+  cpuMaxW: [5, 500],
+  gpuMaxW: [0, 200],
+  screenMaxW: [0, 100],
+  baseW: [0, 100],
+  keepDays: [1, 3650],
+};
+
+function clamp(value, lo, hi) {
+  return Math.min(hi, Math.max(lo, value));
+}
+
+function normalizeLocale(value) {
+  const s = String(value || '').toLowerCase();
+  if (s.startsWith('zh')) return 'zh-CN';
+  if (s.startsWith('en')) return 'en-US';
+  return null;
+}
+
+/** 窗口位置允许为负（多显示器布局），但需要是合理范围内的整数。 */
+function sanitizeBounds(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const x = Number(value.x);
+  const y = Number(value.y);
+  const width = Number(value.width);
+  const height = Number(value.height);
+  if (![x, y, width, height].every(Number.isFinite)) return null;
+  if (width < 640 || height < 480) return null;
+  return {
+    x: Math.round(clamp(x, -32000, 32000)),
+    y: Math.round(clamp(y, -32000, 32000)),
+    width: Math.round(clamp(width, 640, 10000)),
+    height: Math.round(clamp(height, 480, 10000)),
+  };
+}
 
 class Settings {
   constructor(file) {
@@ -34,6 +78,7 @@ class Settings {
     } catch {
       this.values = { ...DEFAULTS };
     }
+    this.values.schemaVersion = SCHEMA_VERSION;
     return this.values;
   }
 
@@ -43,6 +88,7 @@ class Settings {
 
   update(patch) {
     this.values = { ...this.values, ...sanitize(patch || {}) };
+    this.values.schemaVersion = SCHEMA_VERSION;
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       fs.writeFileSync(this.file, JSON.stringify(this.values, null, 2));
@@ -57,16 +103,50 @@ function sanitize(obj) {
   const out = {};
   for (const [key, value] of Object.entries(obj)) {
     if (!(key in DEFAULTS)) continue;
-    if (typeof DEFAULTS[key] === 'number') {
+    const def = DEFAULTS[key];
+
+    if (key === 'schemaVersion') continue;
+    if (key === 'windowBounds') {
+      const bounds = sanitizeBounds(value);
+      if (bounds) out[key] = bounds;
+      continue;
+    }
+
+    if (typeof def === 'number') {
       const n = Number(value);
-      if (Number.isFinite(n)) out[key] = n;
-    } else if (typeof DEFAULTS[key] === 'boolean') {
+      if (!Number.isFinite(n)) continue;
+      const range = RANGES[key];
+      const clamped = range ? clamp(n, range[0], range[1]) : n;
+      // 采样间隔与保留天数必须是整数天/毫秒。
+      out[key] = (key === 'intervalMs' || key === 'keepDays') ? Math.round(clamped) : clamped;
+    } else if (typeof def === 'boolean') {
       out[key] = Boolean(value);
-    } else if (typeof DEFAULTS[key] === 'string') {
-      if (typeof value === 'string') out[key] = value.trim().slice(0, 128);
+    } else if (typeof def === 'string') {
+      if (typeof value !== 'string') continue;
+      const s = value.trim();
+      if (key === 'locale') {
+        const locale = normalizeLocale(s);
+        if (locale) out[key] = locale;
+        continue;
+      }
+      if (key === 'currency') {
+        out[key] = Array.from(s).slice(0, 3).join('');
+        continue;
+      }
+      if (key === 'lhmUrl') {
+        try {
+          const url = new URL(s);
+          if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
+        } catch {
+          continue;
+        }
+        out[key] = s.slice(0, 300);
+        continue;
+      }
+      out[key] = s.slice(0, 128);
     }
   }
   return out;
 }
 
-module.exports = { Settings, DEFAULTS };
+module.exports = { Settings, DEFAULTS, SCHEMA_VERSION, RANGES };

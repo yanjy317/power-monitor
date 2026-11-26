@@ -28,6 +28,9 @@ const state = {
   sysinfoAt: 0,
   hover: null,
   chartCtx: null,
+  lastAt: 0,
+  collectorError: null,
+  lastStaleAlertAt: 0,
 };
 
 const COLOR = {
@@ -185,14 +188,29 @@ function drawGauge() {
   }
 }
 
+let gaugeFrame = 0;
+let gaugeFramesLeft = 0;
+const GAUGE_ANIM_FRAMES = 12; // 每次采样最多动画 12 帧（约 200ms），静止期完全不排帧
+
 function animateGauge() {
-  const target = state.gaugeTarget;
-  const diff = target - state.gaugeView;
-  if (Math.abs(diff) > 0.02) {
-    state.gaugeView += diff * 0.14;
+  gaugeFrame = 0;
+  const diff = state.gaugeTarget - state.gaugeView;
+  if (Math.abs(diff) <= 0.02) return;
+  gaugeFramesLeft -= 1;
+  if (gaugeFramesLeft <= 0 || Math.abs(diff) < 0.15) {
+    // 帧数用尽直接贴合目标，避免指针迟迟追不上而持续占用 rAF。
+    state.gaugeView = state.gaugeTarget;
     drawGauge();
+    return;
   }
-  requestAnimationFrame(animateGauge);
+  state.gaugeView += diff * 0.3;
+  drawGauge();
+  gaugeFrame = requestAnimationFrame(animateGauge);
+}
+
+function kickGauge() {
+  gaugeFramesLeft = GAUGE_ANIM_FRAMES;
+  if (!gaugeFrame) gaugeFrame = requestAnimationFrame(animateGauge);
 }
 
 /* ------------------------------------------------------------------ */
@@ -727,6 +745,8 @@ function drawSessionSpark() {
 
 function applySample(s) {
   state.last = s;
+  state.lastAt = Date.now();
+  state.collectorError = null;
   if (!state.sessionStart) state.sessionStart = s.t;
   state.live.push({ t: s.t, w: s.watts });
   const cutoff = s.t - 6 * 60000;
@@ -739,6 +759,7 @@ function applySample(s) {
 function renderSample(s) {
   if (s.measured && s.measured.rapl) state.raplAvailable = true;
   state.gaugeTarget = s.watts;
+  kickGauge();
 
   $('wattsValue').textContent = fmt(s.watts, 1);
   const sourceKey = { battery: 'source.battery', rapl: 'source.rapl', sensor: 'source.sensor', estimate: 'source.estimate' }[s.source] || 'source.estimate';
@@ -787,7 +808,9 @@ function renderSample(s) {
   }
 
   $('sessionWh').textContent = fmt(s.sessionWh, 1);
-  const elapsed = Math.max(0, (s.t - state.sessionStart) / 1000);
+  const elapsed = Number.isFinite(s.sessionSeconds)
+    ? s.sessionSeconds
+    : Math.max(0, (s.t - state.sessionStart) / 1000);
   $('sessionNote').textContent = t('stats.running', { d: fmtDuration(elapsed) });
 
   $('cpuNow').textContent = String(Math.round(s.cpu));
@@ -856,6 +879,63 @@ function updateBattery(b, sample) {
   if (b && b.discharging) $('battNote').textContent = t('battery.noteDischarge');
   else if (sample && sample.measured && sample.measured.rapl) $('battNote').textContent = t('battery.noteRapl');
   else $('battNote').textContent = t('battery.notePlugged');
+}
+
+/* ------------------------------------------------------------------ */
+/* 数据健康状态                                                        */
+/* ------------------------------------------------------------------ */
+
+function setHealth(stateName, text) {
+  const pill = $('footHealth');
+  if (pill) pill.dataset.state = stateName;
+  const label = $('footHealthText');
+  if (label) label.textContent = text;
+}
+
+function showAlert(kind, text) {
+  const bar = $('alertBar');
+  if (!bar) return;
+  bar.hidden = false;
+  bar.dataset.kind = kind;
+  $('alertText').textContent = text;
+  document.body.classList.add('has-alert');
+}
+
+function hideAlert() {
+  const bar = $('alertBar');
+  if (bar && !bar.hidden) bar.hidden = true;
+  document.body.classList.remove('has-alert');
+}
+
+/** 每秒检查一次采样是否还在更新：比“永远停在正在连接”更能说明问题。 */
+function updateHealth() {
+  const interval = (state.settings && state.settings.intervalMs) || 2000;
+  const staleAfter = Math.max(8, (interval / 1000) * 2.5);
+
+  if (state.collectorError) {
+    setHealth('error', t('health.error'));
+    showAlert('error', t('alert.error', { msg: state.collectorError }));
+    return;
+  }
+  if (!state.last || !state.lastAt) {
+    setHealth('idle', t('health.waiting'));
+    return;
+  }
+
+  const age = (Date.now() - state.lastAt) / 1000;
+  if (age > staleAfter) {
+    const n = Math.max(1, Math.round(age));
+    setHealth('stale', t('health.stale', { n }));
+    if (!state.lastStaleAlertAt || Date.now() - state.lastStaleAlertAt > 15000) {
+      state.lastStaleAlertAt = Date.now();
+      showAlert('stale', t('alert.stale', { n }));
+    }
+    return;
+  }
+
+  setHealth('ok', t('health.ok'));
+  state.lastStaleAlertAt = 0;
+  hideAlert();
 }
 
 function updateFooter() {
@@ -1266,9 +1346,21 @@ async function bootstrap() {
   updateFooter();
 
   state.history30d = info.daily || null;
-  if (info.lastSample) applySample(info.lastSample);
+  if (info.lastSample) {
+    applySample(info.lastSample);
+    // 首帧不能把启动时就已过期的样本当成"刚刚收到"
+    const age = info.health && info.health.lastSampleAgeMs;
+    if (Number.isFinite(age)) state.lastAt = Date.now() - age;
+  }
+  if (info.health && info.health.lastError) state.collectorError = info.health.lastError;
 
   api.onSample((sample) => applySample(sample));
+  api.onError((payload) => {
+    state.collectorError = (payload && payload.message) || 'unknown';
+    updateHealth();
+  });
+  updateHealth();
+  setInterval(updateHealth, 1000);
 
   const ro = new ResizeObserver(() => {
     drawGauge();
@@ -1300,6 +1392,27 @@ async function bootstrap() {
   $('drawerMask').addEventListener('click', closeDrawer);
   $('btnOpenData2').addEventListener('click', () => api.openData());
   $('btnQuit').addEventListener('click', () => api.quit());
+
+  $('btnOpenLogs').addEventListener('click', () => api.openLogs());
+  $('btnOpenLogs2').addEventListener('click', () => api.openLogs());
+  $('btnRetryCollector').addEventListener('click', async () => {
+    const btn = $('btnRetryCollector');
+    btn.disabled = true;
+    try {
+      await api.restartCollector();
+      state.collectorError = null;
+      state.lastAt = 0;
+      hideAlert();
+      updateHealth();
+    } catch (err) {
+      state.collectorError = String(err && err.message ? err.message : err);
+      updateHealth();
+    } finally {
+      setTimeout(() => {
+        btn.disabled = false;
+      }, 1500);
+    }
+  });
 
   state.storage = info.storage || null;
   renderStorage();
@@ -1358,7 +1471,7 @@ async function bootstrap() {
     if (state.range === 'live') renderChart();
   }, 3000);
 
-  requestAnimationFrame(animateGauge);
+  kickGauge();
 }
 
 bootstrap().catch((err) => {

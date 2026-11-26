@@ -18,6 +18,15 @@
       'app.settings': '设置',
       'app.initializing': '初始化失败：{msg}',
 
+      'health.ok': '数据正常',
+      'health.waiting': '等待数据',
+      'health.stale': '已断流 {n} 秒',
+      'health.error': '采集异常',
+      'alert.stale': '已经 {n} 秒没有收到新的采样，数据可能已停止更新。',
+      'alert.error': '采集器报告错误：{msg}',
+      'alert.retry': '重试',
+      'alert.logs': '打开日志',
+
       'gauge.title': '实时功耗',
       'gauge.waiting': '等待采样',
       'gauge.reading': '正在读取电源数据…',
@@ -163,6 +172,8 @@
       'data.cleared': '已清理历史数据',
       'data.note': '已关闭浏览器缓存，数据目录只保留设置与历史记录。',
       'settings.openData': '打开数据目录',
+      'settings.openLogs': '打开日志目录',
+      'settings.logHelp': '运行日志保存在数据目录的 logs 文件夹，自动保留 7 天。',
       'settings.quit': '退出应用',
 
       'nav.dashboard': '仪表盘',
@@ -236,6 +247,15 @@
       'app.dataFolder': 'Data folder',
       'app.settings': 'Settings',
       'app.initializing': 'Failed to initialize: {msg}',
+
+      'health.ok': 'Live',
+      'health.waiting': 'Waiting for data',
+      'health.stale': 'No data for {n}s',
+      'health.error': 'Collection problem',
+      'alert.stale': 'No new samples for {n} seconds — data may be stale.',
+      'alert.error': 'Collector error: {msg}',
+      'alert.retry': 'Retry',
+      'alert.logs': 'Open logs',
 
       'gauge.title': 'Live power',
       'gauge.waiting': 'Waiting for samples',
@@ -382,6 +402,8 @@
       'data.cleared': 'History cleared',
       'data.note': 'Browser caches are disabled, so the data folder only holds settings and history.',
       'settings.openData': 'Open data folder',
+      'settings.openLogs': 'Open log folder',
+      'settings.logHelp': 'Logs live in the logs folder of the data folder and are kept for 7 days.',
       'settings.quit': 'Quit',
 
       'nav.dashboard': 'Dashboard',
