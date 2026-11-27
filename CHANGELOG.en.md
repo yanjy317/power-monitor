@@ -4,11 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 [简体中文](CHANGELOG.md) | English
 
-## [Unreleased]
+## [0.3.5] - 2026-11-27
 
 ### Documentation
 
 - Added English documentation: README.en.md and CHANGELOG.en.md, cross-linked with the Chinese versions.
+- `package.json` description is now in English.
 
 ## [0.3.4] - 2026-11-27
 

@@ -4,11 +4,12 @@
 
 [English](CHANGELOG.en.md) | 简体中文
 
-## [未发布]
+## [0.3.5] - 2026-11-27
 
 ### 文档
 
 - 新增英文文档：README.en.md 与 CHANGELOG.en.md；中英文文档互相链接。
+- `package.json` 的 `description` 改为英文。
 
 ## [0.3.4] - 2026-11-27
 
