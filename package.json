@@ -4,13 +4,58 @@
   "version": "0.3.4",
   "description": "Windows 电脑功耗与用电量监控桌面应用",
   "main": "main.js",
-  "author": "personal",
+  "author": "yanjy317",
   "license": "MIT",
+  "homepage": "https://github.com/yanjy317/power-monitor",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yanjy317/power-monitor.git"
+  },
   "scripts": {
     "start": "electron .",
-    "probe": "node scripts/probe.js"
+    "probe": "node scripts/probe.js",
+    "icon": "node scripts/make-icon.js",
+    "dist": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.yanjy317.powermonitor",
+    "productName": "功耗监视器",
+    "copyright": "Copyright © 2026 yanjy317",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "power-monitor-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "功耗监视器",
+      "artifactName": "power-monitor-Setup-${version}.${ext}"
+    }
   },
   "devDependencies": {
-    "electron": "^45.5.0"
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
   }
 }
