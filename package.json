@@ -2,7 +2,7 @@
   "name": "power-monitor",
   "productName": "功耗监视器",
   "version": "0.3.4",
-  "description": "Windows 电脑功耗与用电量监控桌面应用",
+  "description": "Windows desktop app for monitoring power draw, energy use and cost",
   "main": "main.js",
   "author": "yanjy317",
   "license": "MIT",

@@ -1,5 +1,7 @@
 # 功耗监视器 (Power Monitor)
 
+[English](README.en.md) | 简体中文 · [更新日志](CHANGELOG.md)
+
 一个常驻 Windows 托盘的桌面小应用：实时显示电脑当前功耗、按部件与应用拆分功耗、查看磁盘读写与网络上下行速率，统计今日用电量与电费，并保留历史曲线。支持简体中文 / English。
 
 - Electron 45 + 原生 JavaScript，无前端框架、无运行时依赖
