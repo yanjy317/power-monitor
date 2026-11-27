@@ -140,16 +140,18 @@ power-monitor/
 
 > 为什么按分钟汇总：原来 1 秒一条、一天约 3 MB，90 天要 250 MB 以上；按分钟一行并压缩后同样 90 天通常只要 1~2 MB，而仪表盘最多只用到 5 分钟粒度，精度基本无损。
 
-## 打包
+## 打包与分发
 
-目前未引入打包工具。需要分发时可加 `electron-builder`：
+已集成 [electron-builder](https://www.electron.build/)，产物是 Windows x64 的 NSIS 安装包；正式安装包见 [Releases](https://github.com/yanjy317/power-monitor/releases)。
 
 ```bash
-pnpm add -D electron-builder
-pnpm exec electron-builder --win nsis
+pnpm install
+pnpm run dist    # 输出 dist/power-monitor-Setup-<version>.exe
 ```
 
-打包后「开机自动启动」才会生效（开发模式下该开关禁用）。
+- 应用图标由 `src/icon.js` 运行时绘制，`scripts/make-icon.js` 复用同一套绘制代码生成打包用的 `build/icon.png` 与 `build/icon.ico`（已提交，一般不用重跑）
+- 安装包未做代码签名，首次运行 Windows SmartScreen 可能提示「更多信息 → 仍要运行」
+- 安装版「开机自动启动」才会生效（开发模式下该开关禁用）
 
 ## 后续计划
 
