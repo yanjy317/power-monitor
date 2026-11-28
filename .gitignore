@@ -1,4 +1,4 @@
-node_modules/
+﻿node_modules/
 .probe-data/
 .shots/
 dist/
@@ -6,3 +6,5 @@ dist/
 .app-out.log
 .app-err.log
 .expr.js
+
+.dev-data*/

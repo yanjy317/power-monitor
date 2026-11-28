@@ -21,6 +21,10 @@ const state = {
   lastHistoryAt: 0,
   autostartDisabled: false,
   raplAvailable: false,
+  profile: null,          // 机型探测结果（台式机 / 笔记本 / 独显 / 显示器数量）
+  desktopMode: null,      // 最近一次采样告诉我们的合成口径，null = 还没采样
+  sampleGpuTdpW: 0,       // 采样里带来的独显 TDP（仪表量程用，早于机型探测完成）
+  sampleCpuTdpW: 0,       // 采样里带来的 CPU 功耗上限
   appsSig: '',
   storage: null,
   view: 'dashboard',
@@ -224,18 +228,36 @@ function niceMax(v) {
 }
 
 /**
- * 环形仪表的满量程：取设置里的硬件功耗上限之和（CPU + GPU + 屏幕 + 平台），
+ * 环形仪表的满量程：取设置里的硬件功耗上限之和（台式机还要算独显、显示器与电源损耗），
  * 启动和改设置时各算一次，之后固定不动。
  * 之前按最近 6 分钟窗口内的峰值动态缩放，同一个瓦数会随峰值滑出窗口而对应不同刻度
  * （30 W 一会儿半圈、一会儿四分之三），环形读数就没有可信的基准了。
  */
+function isDesktopMode() {
+  const s = state.settings || {};
+  if (s.deviceProfile === 'desktop') return true;
+  if (s.deviceProfile === 'laptop') return false;
+  if (state.desktopMode !== null && state.desktopMode !== undefined) return !!state.desktopMode;
+  return !!(state.profile && state.profile.desktop);
+}
+
 function gaugeFullScale(settings) {
   const pick = (key, fallback) => {
     const v = Number(settings && settings[key]);
     return Number.isFinite(v) ? Math.max(0, v) : fallback;
   };
-  const envelope =
-    pick('cpuMaxW', 28) + pick('gpuMaxW', 12) + pick('screenMaxW', 7) + pick('baseW', 4.5);
+  const prof = state.profile || {};
+  let envelope;
+  if (isDesktopMode()) {
+    const cpuW = Math.max(pick('cpuMaxW', 28), state.sampleCpuTdpW, Number(prof.cpuTdpW) || 0);
+    const gpuW = pick('dGpuMaxW', 0) || state.sampleGpuTdpW || Number(prof.gpuTdpW) || 150;
+    const monitors = Math.max(1, pick('monitorCount', 0) || Number(prof.monitors) || 1);
+    const eff = Math.min(1, Math.max(0.5, pick('psuEfficiency', 88) / 100));
+    envelope = (cpuW + gpuW + pick('desktopBaseW', 18)) / eff + pick('monitorW', 30) * monitors;
+  } else {
+    envelope =
+      pick('cpuMaxW', 28) + pick('gpuMaxW', 12) + pick('screenMaxW', 7) + pick('baseW', 4.5);
+  }
   return Math.max(15, niceMax(envelope));
 }
 
@@ -763,6 +785,18 @@ function applySample(s) {
   state.last = s;
   state.lastAt = Date.now();
   state.collectorError = null;
+  // 机型探测是异步的：第一条采样可能才告诉我们这是台式机，这时把仪表量程补正一次。
+  if (s.est && Number.isFinite(s.est.gpuTdpW) && s.est.gpuTdpW > 0) state.sampleGpuTdpW = s.est.gpuTdpW;
+  if (s.est && Number.isFinite(s.est.cpuTdpW) && s.est.cpuTdpW > 0) state.sampleCpuTdpW = s.est.cpuTdpW;
+  const mode = s.est && s.est.profile;
+  if (mode) {
+    const desktop = mode === 'desktop';
+    if (state.desktopMode !== desktop) {
+      state.desktopMode = desktop;
+      state.gaugeMax = gaugeFullScale(state.settings);
+      updateDesktopModelNote();
+    }
+  }
   if (!state.sessionStart) state.sessionStart = s.t;
   state.live.push({ t: s.t, w: s.watts });
   const cutoff = s.t - 6 * 60000;
@@ -779,7 +813,10 @@ function renderSample(s) {
 
   $('wattsValue').textContent = fmt(s.watts, 1);
   const sourceKey = { battery: 'source.battery', rapl: 'source.rapl', sensor: 'source.sensor', estimate: 'source.estimate' }[s.source] || 'source.estimate';
-  $('wattsSub').textContent = t(sourceKey) + ' · ' + fmtClock(s.t, true);
+  const desktopNow = !!(s.est && s.est.profile === 'desktop');
+  $('wattsSub').textContent = (desktopNow
+    ? t('source.desktopTotal')
+    : t(sourceKey)) + ' · ' + fmtClock(s.t, true);
 
   const b = s.battery;
   let status;
@@ -803,6 +840,17 @@ function renderSample(s) {
   $('partNet').textContent = Number.isFinite(est.net) ? fmt(est.net) + ' W' : '--';
   $('partScreen').textContent = Number.isFinite(est.screen) ? fmt(est.screen) + ' W' : '--';
   $('partOther').textContent = Number.isFinite(est.other) ? fmt(est.other) + ' W' : '--';
+
+  // 台式机的「屏幕」是显示器（插座侧），「其他」还含电源转换损耗，用悬停提示讲清楚。
+  $('partScreen').title = desktopNow && est.monitors
+    ? t('parts.screenTipDesktop', { n: est.monitors })
+    : '';
+  $('partOther').title = desktopNow
+    ? t('parts.otherTipDesktop', { p: fmt(est.platformW || 0), w: fmt(est.psuLossW || 0) })
+    : '';
+  $('partGpu').title = desktopNow && est.gpuTdpW
+    ? t('parts.gpuTipDesktop', { w: Math.round(est.gpuTdpW), u: Math.round(est.gpuUtil || 0) })
+    : '';
 
   renderIo(s.io);
 
@@ -962,6 +1010,7 @@ function updateFooter() {
   };
   $('footSource').textContent = s
     ? t('foot.source', { v: labels[s.source] || s.source })
+      + (s.est && s.est.profile === 'desktop' ? ' · ' + t('foot.desktopModel') : '')
     : t('app.connecting');
   const seconds = Math.round((state.settings ? state.settings.intervalMs : 2000) / 1000);
   $('footIntervalText').textContent = t('foot.interval', { n: seconds });
@@ -973,9 +1022,25 @@ function updateFooter() {
 
 function openDrawer() {
   updateRaplStatus();
+  refreshProfile();
   $('drawer').classList.add('show');
   $('drawerMask').classList.add('show');
   $('drawer').setAttribute('aria-hidden', 'false');
+}
+
+/** 机型探测是异步的（要跑一次 WMI 查询），启动时可能还没结果，打开设置时补一次。 */
+async function refreshProfile() {
+  try {
+    const p = await api.profile();
+    if (!p) return;
+    state.profile = p;
+    updateDesktopModelNote();
+    const next = gaugeFullScale(state.settings);
+    if (next !== state.gaugeMax) {
+      state.gaugeMax = next;
+      drawGauge();
+    }
+  } catch { /* 忽略：探测失败就继续用默认值 */ }
 }
 
 function closeDrawer() {
@@ -990,6 +1055,34 @@ function updateRaplStatus() {
   const on = state.raplAvailable || !!(state.last && state.last.measured && state.last.measured.rapl);
   el.textContent = on ? t('settings.raplDetected') : t('settings.raplMissing');
   el.classList.toggle('ok', on);
+}
+
+/**
+ * 机型一行 + 台式机/笔记本两套模型参数：按当前口径（自动识别 / 强制指定）切换，
+ * 并在识别的机型与硬件信息上写明依据，避免用户不知道自己填的参数在算哪一套模型。
+ */
+function updateDesktopModelNote() {
+  const desktop = isDesktopMode();
+  const prof = state.profile || {};
+  const forced = (state.settings || {}).deviceProfile || 'auto';
+  const info = $('profileInfo');
+  if (info) {
+    if (forced === 'auto' && !prof.detected) {
+      info.textContent = t('settings.profileUnknown');
+    } else {
+      const seg = [desktop ? t('settings.deviceDesktop') : t('settings.deviceLaptop')];
+      if (desktop) {
+        if (prof.gpuName) seg.push(t('settings.profileGpu', { v: prof.gpuName, w: Math.round(prof.gpuTdpW || 0) }));
+        seg.push(t('settings.profileMonitors', { n: prof.monitors || 1 }));
+      }
+      if (prof.cpuTdpW) seg.push(t('settings.profileCpu', { w: Math.round(prof.cpuTdpW) }));
+      info.textContent = t('settings.profileDetected', { v: seg.join(' · ') });
+    }
+  }
+  const desktopRows = $('desktopModelRows');
+  const laptopRows = $('laptopModelRows');
+  if (desktopRows) desktopRows.hidden = !desktop;
+  if (laptopRows) laptopRows.hidden = desktop;
 }
 
 // 固定列表：国家/地区 + 常见居民电价，不随界面语言变化。
@@ -1080,6 +1173,7 @@ function fillSettingsForm() {
     $('autostartHelp').textContent = '';
   }
   updateRaplStatus();
+  updateDesktopModelNote();
 }
 
 function fmtSize(bytes) {
@@ -1352,6 +1446,7 @@ function setView(view) {
 async function bootstrap() {
   const info = await api.bootstrap();
   state.settings = info.settings;
+  state.profile = info.profile || null;
   state.gaugeMax = gaugeFullScale(state.settings);
   state.dataDir = info.dataDir;
   state.isPackaged = info.isPackaged;
@@ -1361,6 +1456,8 @@ async function bootstrap() {
   $('footVersion').textContent = 'v' + info.version;
   fillSettingsForm();
   updateFooter();
+  updateDesktopModelNote();
+  if (!state.profile || !state.profile.detected) refreshProfile();
 
   state.history30d = info.daily || null;
   if (info.lastSample) {

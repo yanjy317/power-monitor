@@ -16,6 +16,64 @@ const DEFAULT_MODEL = {
 };
 
 /**
+ * 台式机整机模型（DC → 插座侧 AC）。
+ *
+ * 笔记本能靠电池放电拿到整机实测，台式机没有电池，Windows 也不公开
+ * 12V/5V 各路的电流，所以只能拼：CPU 封装（RAPL 实测）+ 独立显卡（按
+ * 利用率缩放 TDP）+ 主板/内存/硬盘/风扇（平台基础功耗）+ 电源转换损耗，
+ * 最后加上显示器的独立功耗（显示器直接接市电，不经过主机电源）。
+ */
+const DEFAULT_DESKTOP_MODEL = {
+  platformW: 18,      // 主板 / 内存 / 硬盘 / 风扇（DC）
+  gpuIdleW: 8,        // 独立显卡空闲功耗（DC）
+  gpuMaxW: 180,       // 独立显卡满载功耗（DC，按型号 TDP）
+  monitorW: 30,       // 单台显示器功耗（AC，插座侧）
+  efficiency: 0.88,   // 电源转换效率
+};
+
+/**
+ * 独立显卡功耗：空闲 + 利用率^1.15 × (满载 - 空闲)。
+ * 指数略大于 1，让低负载（看视频、挂机）不至于按线性把 TDP 抬得太满。
+ */
+function estimateGpu(utilPct, model = DEFAULT_DESKTOP_MODEL) {
+  const cfg = { ...DEFAULT_DESKTOP_MODEL, ...model };
+  const u = clamp((Number(utilPct) || 0) / 100, 0, 1);
+  const idleW = Math.max(0, Number(cfg.gpuIdleW) || 0);
+  const maxW = Math.max(idleW, Number(cfg.gpuMaxW) || 0);
+  return idleW + Math.pow(u, 1.15) * (maxW - idleW);
+}
+
+/**
+ * @param {{cpuW:number, gpuW:number, platformW:number, diskW:number, netW:number,
+ *          monitorW:number, efficiency:number}} input
+ */
+function estimateDesktop(input) {
+  const efficiency = clamp(Number(input.efficiency) || DEFAULT_DESKTOP_MODEL.efficiency, 0.5, 1);
+  const clean = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0);
+  const cpuW = clean(input.cpuW);
+  const gpuW = clean(input.gpuW);
+  const platformW = clean(input.platformW);
+  const diskW = clean(input.diskW);
+  const netW = clean(input.netW);
+  const monitorW = clean(input.monitorW);
+
+  const dcW = cpuW + gpuW + platformW + diskW + netW;
+  const acW = dcW / efficiency;
+  const lossW = acW - dcW;
+  const total = acW + monitorW;
+
+  const r1 = (v) => Math.round(v * 10) / 10;
+  return {
+    total: r1(total),
+    dcW: r1(dcW),
+    acW: r1(acW),
+    lossW: r1(lossW),
+    monitorW: r1(monitorW),
+    parts: { cpuW, gpuW, platformW, diskW, netW },
+  };
+}
+
+/**
  * 磁盘与网络功耗模型：按吞吐量线性插值，属于估算（不是硬件实测）。
  * 平台基础功耗 baseW 已包含存储/网卡的待机部分，所以这里只计算「超出待机」的增量：
  * 计算整机功耗时用 baseW - diskIdleW - netIdleW 作为平台部分，避免重复计数。
@@ -100,4 +158,12 @@ function estimateIo(io, model = DEFAULT_IO_MODEL) {
   };
 }
 
-module.exports = { estimate, estimateIo, DEFAULT_MODEL, DEFAULT_IO_MODEL };
+module.exports = {
+  estimate,
+  estimateIo,
+  estimateGpu,
+  estimateDesktop,
+  DEFAULT_MODEL,
+  DEFAULT_IO_MODEL,
+  DEFAULT_DESKTOP_MODEL,
+};

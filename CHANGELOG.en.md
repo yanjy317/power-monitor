@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows [Kee
 
 [简体中文](CHANGELOG.md) | English
 
+## [0.3.6] - 2026-11-28
+
+### Added
+
+- **Desktop whole-system model**: desktops and laptops are told apart automatically (`Win32_ComputerSystem.PCSystemType` plus battery presence). On a desktop the system total is built from measured CPU package + discrete GPU + platform (board / RAM / drives / fans) + PSU conversion loss, then the monitor(s) are added at the wall side. Laptops keep the previous model. Before this, a desktop with a dGPU showed only the CPU package — roughly one third of the real draw.
+- **Machine type setting**: Advanced settings now has *Machine type* (auto / desktop / laptop) and shows what was detected (CPU cap, dGPU model and TDP, monitor count).
+- **Desktop parameters**: platform power, dGPU idle / max power (set 0 to take the TDP from the GPU model), per-monitor power, monitor count (0 = auto-detect), PSU efficiency.
+- **dGPU recognition**: built-in TDP table for common AMD / NVIDIA / Intel Arc cards (e.g. RX 6650 XT = 180 W); dGPU power is split across processes by GPU engine usage, while the iGPU (pp1) stays measured so power already inside the CPU package is not double counted.
+
+### Fixed
+
+- **Desktop total read far too low**: `baseW`, `screenMaxW` and `gpuMaxW` were all laptop values (4.5 W / 7 W / 12 W iGPU); a desktop has no battery, and its dGPU and monitor(s) were not counted at all.
+- **Desktop CPU estimate cap**: with no RAPL counters the CPU was estimated against 28 W (Meteor Lake-H); desktops now use the CPU's nominal TDP, and the gauge range accounts for the dGPU, monitors and PSU loss instead of saturating.
+
+### Changed
+
+- Settings `schemaVersion` is now 3; old configs are read and filled with the new fields automatically (nothing is reset).
+
 ## [0.3.5] - 2026-11-27
 
 ### Documentation

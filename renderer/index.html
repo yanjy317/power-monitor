@@ -248,20 +248,62 @@
         <summary data-i18n="settings.advanced">高级设置（估算参数）</summary>
         <p class="field-help" data-i18n="settings.advancedHelp">以下参数只影响插电时的估算结果，一般无需修改；换机型或觉得数值偏差较大时再调整。</p>
         <div class="field-row">
+          <label for="setDeviceProfile" data-i18n="settings.deviceProfile">机型</label>
+          <select id="setDeviceProfile" data-setting="deviceProfile">
+            <option value="auto" data-i18n="settings.deviceAuto">自动识别</option>
+            <option value="desktop" data-i18n="settings.deviceDesktop">台式机</option>
+            <option value="laptop" data-i18n="settings.deviceLaptop">笔记本</option>
+          </select>
+        </div>
+        <p class="field-help" id="profileInfo"></p>
+        <div class="field-row">
           <label for="setCpuMax" data-i18n="settings.cpuMax">CPU 满载功耗</label>
           <div class="input-unit"><input id="setCpuMax" type="number" min="5" max="300" step="1" data-setting="cpuMaxW" /><span>W</span></div>
         </div>
-        <div class="field-row">
-          <label for="setGpuMax" data-i18n="settings.gpuMax">核显满载功耗</label>
-          <div class="input-unit"><input id="setGpuMax" type="number" min="0" max="150" step="1" data-setting="gpuMaxW" /><span>W</span></div>
+
+        <div id="laptopModelRows">
+          <div class="field-row">
+            <label for="setGpuMax" data-i18n="settings.gpuMax">核显满载功耗</label>
+            <div class="input-unit"><input id="setGpuMax" type="number" min="0" max="150" step="1" data-setting="gpuMaxW" /><span>W</span></div>
+          </div>
+          <div class="field-row">
+            <label for="setScreenMax" data-i18n="settings.screenMax">屏幕满亮度</label>
+            <div class="input-unit"><input id="setScreenMax" type="number" min="0" max="40" step="0.5" data-setting="screenMaxW" /><span>W</span></div>
+          </div>
+          <div class="field-row">
+            <label for="setBase" data-i18n="settings.platformBase">平台基础功耗</label>
+            <div class="input-unit"><input id="setBase" type="number" min="0" max="40" step="0.5" data-setting="baseW" /><span>W</span></div>
+          </div>
         </div>
-        <div class="field-row">
-          <label for="setScreenMax" data-i18n="settings.screenMax">屏幕满亮度</label>
-          <div class="input-unit"><input id="setScreenMax" type="number" min="0" max="40" step="0.5" data-setting="screenMaxW" /><span>W</span></div>
-        </div>
-        <div class="field-row">
-          <label for="setBase" data-i18n="settings.platformBase">平台基础功耗</label>
-          <div class="input-unit"><input id="setBase" type="number" min="0" max="40" step="0.5" data-setting="baseW" /><span>W</span></div>
+
+        <div id="desktopModelRows">
+          <p class="field-help" data-i18n="settings.desktopHelp">台式机没有电池，整机功率在「CPU 实测 + 独显 + 平台 + 电源损耗」上合成；显示器直接吃市电，单独计算。</p>
+          <div class="field-row">
+            <label for="setDesktopBase" data-i18n="settings.desktopBase">平台基础功耗</label>
+            <div class="input-unit"><input id="setDesktopBase" type="number" min="0" max="120" step="1" data-setting="desktopBaseW" /><span>W</span></div>
+          </div>
+          <div class="field-row">
+            <label for="setDGpuMax" data-i18n="settings.dGpuMax">独显满载功耗</label>
+            <div class="input-unit"><input id="setDGpuMax" type="number" min="0" max="600" step="5" data-setting="dGpuMaxW" /><span>W</span></div>
+          </div>
+          <p class="field-help" data-i18n="settings.dGpuMaxHelp">填 0 表示按显卡型号自动取 TDP。</p>
+          <div class="field-row">
+            <label for="setDGpuIdle" data-i18n="settings.dGpuIdle">独显空闲功耗</label>
+            <div class="input-unit"><input id="setDGpuIdle" type="number" min="0" max="60" step="1" data-setting="dGpuIdleW" /><span>W</span></div>
+          </div>
+          <div class="field-row">
+            <label for="setMonitorW" data-i18n="settings.monitorW">单台显示器</label>
+            <div class="input-unit"><input id="setMonitorW" type="number" min="0" max="120" step="1" data-setting="monitorW" /><span>W</span></div>
+          </div>
+          <div class="field-row">
+            <label for="setMonitorCount" data-i18n="settings.monitorCount">显示器数量</label>
+            <div class="input-unit"><input id="setMonitorCount" type="number" min="0" max="8" step="1" data-setting="monitorCount" /><span data-i18n="settings.monitorCountUnit">台</span></div>
+          </div>
+          <p class="field-help" data-i18n="settings.monitorCountHelp">填 0 表示自动检测。</p>
+          <div class="field-row">
+            <label for="setPsuEff" data-i18n="settings.psuEfficiency">电源转换效率</label>
+            <div class="input-unit"><input id="setPsuEff" type="number" min="50" max="100" step="1" data-setting="psuEfficiency" /><span>%</span></div>
+          </div>
         </div>
       </details>
 

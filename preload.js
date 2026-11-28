@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('powerAPI', {
   openLogs: () => ipcRenderer.invoke('app:open-logs'),
   restartCollector: () => ipcRenderer.invoke('app:restart-collector'),
   storage: () => ipcRenderer.invoke('app:storage'),
+  profile: () => ipcRenderer.invoke('app:profile'),
   sysinfo: (force) => ipcRenderer.invoke('app:sysinfo', !!force),
   clearHistory: () => ipcRenderer.invoke('app:clear-history'),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),

@@ -12,7 +12,7 @@ const SCRIPT = [
   "function Decode($arr) { if (-not $arr) { return '' }; $s = ''; foreach ($ch in $arr) { if ($ch -eq 0) { break }; $s += [char]$ch }; return $s }",
   "$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1 Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed",
   "$gpus = @(Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion)",
-  "$cs = Get-CimInstance Win32_ComputerSystem | Select-Object TotalPhysicalMemory, Manufacturer, Model",
+  "$cs = Get-CimInstance Win32_ComputerSystem | Select-Object TotalPhysicalMemory, Manufacturer, Model, PCSystemType",
   "$os = Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber",
   "$pf = Get-CimInstance Win32_PageFileUsage | Select-Object -First 1 AllocatedBaseSize",
   "$disks = @(Get-CimInstance Win32_LogicalDisk -Filter \"DriveType=3\" | Select-Object DeviceID, VolumeName, Size, FreeSpace)",
@@ -108,6 +108,8 @@ function normalize(raw) {
       hostname: os.hostname(),
       manufacturer: String(cs.Manufacturer || '').trim(),
       model: String(cs.Model || '').trim(),
+      // Win32_ComputerSystem.PCSystemType：1 = 台式机，2 = 笔记本，3 = 工作站 …
+      pcSystemType: toNumber(cs.PCSystemType),
       arch: os.arch(),
     },
     disks,

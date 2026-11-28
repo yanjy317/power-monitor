@@ -20,7 +20,7 @@ A small desktop app that lives in the Windows tray: it shows your current power 
 
 ## Features
 
-- **Live power**: on battery the app reads the system's actual discharge power (measured); on AC power the CPU package power is measured via RAPL, while screen and platform are model estimates. Readings can be further calibrated when LibreHardwareMonitor is detected
+- **Live power**: on battery the app reads the system's actual discharge power (measured); on AC power the CPU package power is measured via RAPL, while screen and platform are model estimates. Desktops automatically switch to the desktop whole-system model (measured CPU + dGPU + platform + PSU loss, plus monitors at the wall side), so a machine with a discrete GPU no longer shows only the CPU's 20–30 W. Readings can be further calibrated when LibreHardwareMonitor is detected
 - **Power breakdown**: a real-time split into CPU / GPU / disk / network / screen / other
 - **Disk & network**: disk read, disk write, download and upload rates, each with its estimated power draw
 - **Power by app**: the measured total is apportioned across processes by CPU / GPU usage (the top three are immediately visible), with "System & screen" listed separately
@@ -41,8 +41,9 @@ A small desktop app that lives in the Windows tray: it shows your current power 
 | --- | --- | --- |
 | Battery discharge | WMI `BatteryStatus.DischargeRate` | Measured, whole system |
 | AC · CPU | RAPL: `\Energy Meter(*)\Power` counters (pp0 cores / pp1 iGPU / pkg package) | CPU package measured, no admin needed |
-| AC · GPU | RAPL pp1, or apportioned by GPU Engine counter usage | iGPU measured / estimated |
-| AC · screen / platform | Screen brightness + platform baseline model | Estimated, tunable |
+| AC · iGPU | RAPL pp1, or apportioned by GPU Engine counter usage | iGPU measured / estimated |
+| AC · laptop screen / platform | Screen brightness + platform baseline model | Estimated, tunable |
+| AC · desktop whole system | CPU package + dGPU (model TDP scaled by usage) + platform + PSU loss, monitors added at the wall side; machine type from `PCSystemType` and battery presence | CPU part measured, rest estimated, tunable |
 | Disk throughput | Windows performance counters, PhysicalDisk (_Total); rates from raw counter differences over time | Measured throughput (system counters) |
 | Network throughput | Windows performance counters, Network Interface, summed over physical NICs | Measured throughput (system counters) |
 | Disk / network power | Linear interpolation by throughput (writes weighted 1.5×) | Estimated, not hardware-measured |
@@ -51,10 +52,15 @@ A small desktop app that lives in the Windows tray: it shows your current power 
 **About RAPL**: Windows exposes Intel / AMD RAPL energy metering points through performance counters (the `Energy Meter` counter set), and this app reads them with normal user rights — no driver installation required. If your machine lacks these counters (some older platforms / virtual machines), the CPU part automatically falls back to the estimation model, and the bottom-right corner of the window and the Settings page show the current data source.
 
 Windows does not expose whole-system input power while plugged in, so there is no meter-grade whole-machine reading on AC power; the CPU package part is still measured.
+A desktop has no battery, so its total is assembled from measured CPU + dGPU + platform + PSU loss: the dGPU is estimated from its model TDP and GPU engine usage, platform power and PSU efficiency come from your settings, and each monitor is added at the wall side.
+All of these are tunable under "Settings → Advanced settings" — one reading against a wall meter is enough to bring the error down.
 For fuller sensor data you can install [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), enable *Web Server* under Options (port 8085 by default), and the app will detect it and calibrate with its readings.
 
 > Estimate parameters live under "Settings → Advanced settings" and normally need no changes: CPU full-load power defaults to 28 W (Meteor Lake-H class),
 > iGPU full load defaults to 12 W, screen at full brightness to 7 W, platform baseline to 4.5 W (already includes storage / NIC idle — disk and network power only add the part above idle).
+> Desktops have their own set: platform power 18 W (board / RAM / drives / fans), dGPU idle 8 W, dGPU max taken from the GPU model's TDP
+> (RX 6650 XT = 180 W, or override it), 30 W per monitor, monitor count auto-detected, PSU efficiency 88%.
+> The total is the wall side: `(CPU + dGPU + platform + disk + network) ÷ PSU efficiency + monitors`, so "Other" includes the PSU conversion loss.
 > The disk and network power model is fixed in DEFAULT_IO_MODEL in src/collector/estimator.js: disk idle 0.25 W, full load 6 W (300 MB/s equivalent throughput),
 > Wi-Fi idle 0.9 W, full load 4 W (60 MB/s), wired idle 0.5 W, full load 2.5 W (500 MB/s).
 
@@ -108,7 +114,8 @@ power-monitor/
 │  │  ├─ engine-stream.js      Single-process collection engine: RAPL / battery / processes / GPU / disk & network
 │  │  │                        merged into one resident PowerShell process (JSON lines, restart on disconnect)
 │  │  ├─ attribution.js        CPU / GPU usage → per-app power apportioning
-│  │  ├─ estimator.js          CPU + screen + platform + disk / network power estimation model
+│  │  ├─ estimator.js          CPU + screen + platform + disk / network power model (incl. desktop total / dGPU)
+│  │  ├─ profile.js            Machine detection: desktop / laptop, dGPU model & TDP, monitor count, CPU TDP
 │  │  └─ sensors.js            LibreHardwareMonitor sensor reader (optional)
 │  ├─ sysinfo.js               System info collection (read-only WMI queries + 5-minute cache)
 │  ├─ history.js               History storage (minute aggregation + gzip), daily integration, aggregate queries

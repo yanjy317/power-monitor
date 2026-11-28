@@ -291,6 +291,7 @@ ipcMain.handle('app:bootstrap', () => ({
   locale: i18n.getLocale(),
   raplAvailable: collector ? collector.raplAvailable : false,
   health: collector ? collector.getHealth() : null,
+  profile: collector ? collector.getProfile() : null,
   settings: settings.get(),
   lastSample,
   today: history.snapshotToday(),
@@ -346,6 +347,8 @@ function mapDisplays(monitors) {
     };
   });
 }
+
+ipcMain.handle('app:profile', () => (collector ? collector.getProfile() : null));
 
 ipcMain.handle('app:storage', () => history.stats());
 

@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 const DEFAULTS = {
   schemaVersion: SCHEMA_VERSION,
@@ -10,10 +10,17 @@ const DEFAULTS = {
   pricePerKwh: 0.55,     // 电价（每度）
   currency: '¥',         // 货币符号
   locale: 'zh-CN',       // 界面语言
+  deviceProfile: 'auto', // 机型：auto 自动识别 / laptop 笔记本 / desktop 台式机
   cpuMaxW: 28,           // CPU 持续负载功率（估算模型）
   gpuMaxW: 12,           // 核显满载功率（估算模型）
   screenMaxW: 7,         // 屏幕 100% 亮度时的功耗
-  baseW: 4.5,            // 平台基础功耗
+  baseW: 4.5,            // 笔记本平台基础功耗
+  desktopBaseW: 18,      // 台式机平台基础功耗（主板 / 内存 / 硬盘 / 风扇）
+  dGpuIdleW: 8,          // 独立显卡空闲功耗
+  dGpuMaxW: 0,           // 独立显卡满载功耗；0 = 按显卡型号自动取 TDP
+  monitorW: 30,          // 单台显示器功耗（插座侧）
+  monitorCount: 0,       // 显示器数量；0 = 自动检测
+  psuEfficiency: 88,     // 电源转换效率（%），DC → 插座侧 AC
   lhmEnabled: true,      // 自动探测 LibreHardwareMonitor
   lhmUrl: 'http://127.0.0.1:8085/data.json',
   perApp: true,          // 按进程归因
@@ -33,8 +40,16 @@ const RANGES = {
   gpuMaxW: [0, 200],
   screenMaxW: [0, 100],
   baseW: [0, 100],
+  desktopBaseW: [0, 200],
+  dGpuIdleW: [0, 100],
+  dGpuMaxW: [0, 600],
+  monitorW: [0, 200],
+  monitorCount: [0, 8],
+  psuEfficiency: [50, 100],
   keepDays: [1, 3650],
 };
+
+const DEVICE_PROFILES = ['auto', 'laptop', 'desktop'];
 
 function clamp(value, lo, hi) {
   return Math.min(hi, Math.max(lo, value));
@@ -117,8 +132,10 @@ function sanitize(obj) {
       if (!Number.isFinite(n)) continue;
       const range = RANGES[key];
       const clamped = range ? clamp(n, range[0], range[1]) : n;
-      // 采样间隔与保留天数必须是整数天/毫秒。
-      out[key] = (key === 'intervalMs' || key === 'keepDays') ? Math.round(clamped) : clamped;
+      // 采样间隔、保留天数、显示器数量必须是整数。
+      out[key] = (key === 'intervalMs' || key === 'keepDays' || key === 'monitorCount')
+        ? Math.round(clamped)
+        : clamped;
     } else if (typeof def === 'boolean') {
       out[key] = Boolean(value);
     } else if (typeof def === 'string') {
@@ -127,6 +144,10 @@ function sanitize(obj) {
       if (key === 'locale') {
         const locale = normalizeLocale(s);
         if (locale) out[key] = locale;
+        continue;
+      }
+      if (key === 'deviceProfile') {
+        if (DEVICE_PROFILES.includes(s)) out[key] = s;
         continue;
       }
       if (key === 'currency') {
@@ -149,4 +170,4 @@ function sanitize(obj) {
   return out;
 }
 
-module.exports = { Settings, DEFAULTS, SCHEMA_VERSION, RANGES };
+module.exports = { Settings, DEFAULTS, SCHEMA_VERSION, RANGES, DEVICE_PROFILES };
